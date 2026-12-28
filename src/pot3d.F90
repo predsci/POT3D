@@ -52,8 +52,8 @@ module ident
 !-----------------------------------------------------------------------
 !
       character(*), parameter :: idcode='POT3D'
-      character(*), parameter :: vers  ='4.7.0_stdpar_ompdata'
-      character(*), parameter :: update='07/07/2026'
+      character(*), parameter :: vers  ='4.7.1_stdpar_ompdata'
+      character(*), parameter :: update='12/28/2026'
 !
 end module
 !#######################################################################
@@ -4925,7 +4925,7 @@ subroutine diacsr (N,M,Adia,ioff,Acsr,JA,IA,Adptr)
       x=0
 !
 !$omp target enter data map(alloc:ioffok)
-      do concurrent (mk = 2:npm1, mj = 2:ntm1, mi = 2:nrm1) !local(ioffok)
+      do concurrent (mk = 2:npm1, mj = 2:ntm1, mi = 2:nrm1) local(ioffok)
 ! ********* Set index of value and column indicies array:
         i = (mk-2) * (ntm1-1) * (nrm1-1) + (mj-2) * (nrm1-1) + (mi-1)
         ko = IA(i)
@@ -7322,5 +7322,9 @@ end subroutine
 !
 !       - Added support for hipSPARSE and mklSPARSE
 !         to allow ILU0 PC (ifprec=2) for AMD and Intel GPUs.
+!
+! ### Version 4.7.1, 12/28/2026, modified by RC:
+!
+!       - Bug fix for ifprec2 for GPU runs.
 !
 !#######################################################################
