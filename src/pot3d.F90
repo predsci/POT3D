@@ -9,8 +9,7 @@
 ! ****** POT3D: 3D potential magnetic field outside a sphere.
 !
 ! ****** This program can find the classical potential field, the
-! ****** fully open field, the source-surface field, and the
-! ****** source-surface plus current-sheet field.
+! ****** fully open field, and the source-surface field.
 !
 !        Authors:  Zoran Mikic
 !                  Ronald M. Caplan
@@ -1302,14 +1301,19 @@ subroutine check_input
       call MPI_Bcast(compiler_flags,len(compiler_flags),MPI_CHARACTER, &
                      0,MPI_COMM_WORLD,ierr)
 !
+!      if ((is_substring(compiler,'nvfortran') .and. &
+!           is_substring(compiler_flags,'stdpar=gpu') .and. &
+!          .not.is_substring(compiler_flags,'cusparse')) .or. &
+!          (is_substring(compiler,'Intel') .and. &
+!           is_substring(compiler_flags,'spir64') .and. &
+!          .not.is_substring(compiler_flags,'MKLSPARSE')) .or. &
+!          (is_substring(compiler_flags,'offload-arch') .and. &
+ !         .not.is_substring(compiler_flags,'HIPSPARSE'))) then
       if ((is_substring(compiler,'nvfortran') .and. &
-           is_substring(compiler_flags,'stdpar=gpu') .and. &
-          .not.is_substring(compiler_flags,'cusparse')) .or. &
+           is_substring(compiler_flags,'stdpar=gpu')) .or. &
           (is_substring(compiler,'Intel') .and. &
-           is_substring(compiler_flags,'spir64') .and. &
-          .not.is_substring(compiler_flags,'MKLSPARSE')) .or. &
-          (is_substring(compiler_flags,'offload-arch') .and. &
-          .not.is_substring(compiler_flags,'HIPSPARSE'))) then
+           is_substring(compiler_flags,'spir64')) .or. &
+          (is_substring(compiler_flags,'offload-arch'))) then
         if (ifprec.ne.1) then
           if (iamp0) then
             write (*,*)
@@ -1317,6 +1321,9 @@ subroutine check_input
             write (*,*) '### Preconditioner choice was'
             write (*,*) '### not compatible with GPU run.'
             write (*,*) '### Changing to diagonal scaling.'
+            write (*,*) '### NOTE: ifprec2 on GPU disabled for main branch.'
+            write (*,*) '###       even with GPU-ILU libraries.'
+            write (*,*) '### Please use stdpar or stdpar_ompdata for now.'
           end if
           ifprec=1
         end if
@@ -4926,6 +4933,11 @@ subroutine diacsr (N,M,Adia,ioff,Acsr,JA,IA,Adptr)
 !
 !$omp target enter data map(alloc:ioffok)
       do concurrent (mk = 2:npm1, mj = 2:ntm1, mi = 2:nrm1) !local(ioffok)
+! ******* NOTE!!  Commenting out local here is wrong!
+!                 Do not use this code for multi-threaded or offloaded DC.
+!                 Regular CPU MPI runs are fine.
+!                 This will be fixed when stdpar becomes "main" code later.
+!
 ! ********* Set index of value and column indicies array:
         i = (mk-2) * (ntm1-1) * (nrm1-1) + (mj-2) * (nrm1-1) + (mi-1)
         ko = IA(i)
@@ -7320,8 +7332,8 @@ end subroutine
 !
 ! ### Version 4.6.3, 03/23/2026, modified by MS:
 !
-!       - Replaced some stack arrays to allocatable since 
-!         flang does not have a full equivalent to 
+!       - Replaced some stack arrays to allocatable since
+!         flang does not have a full equivalent to
 !         "heap-arrays".
 !
 ! ### Version 4.6.4, 03/25/2026, modified by RC:
@@ -7332,5 +7344,16 @@ end subroutine
 !
 !       - Added support for hipSPARSE and mklSPARSE
 !         to allow ILU0 PC (ifprec=2) for AMD and Intel GPUs.
+!
+! ### Version 4.7.1, 12/28/2026, modified by RC:
+!
+!       - Disabled ifprec2 on GPUs for now.
+!         It requires "local" on DC that is not recognized
+!         by older versions of gcc.
+!         Also, this version cannot be used in hybrid mode 
+!         (i.e. using DC for multi-threading).
+!         Please use the stdpar_ompdata or stdpar branches 
+!         for those use cases.
+!         (Eventually, the standard version will be stdpar).
 !
 !#######################################################################
