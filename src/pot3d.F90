@@ -51,8 +51,8 @@ module ident
 !-----------------------------------------------------------------------
 !
       character(*), parameter :: idcode='POT3D'
-      character(*), parameter :: vers  ='4.7.0'
-      character(*), parameter :: update='07/07/2026'
+      character(*), parameter :: vers  ='4.7.2'
+      character(*), parameter :: update='12/30/2026'
 !
 end module
 !#######################################################################
@@ -1237,8 +1237,9 @@ subroutine check_input
 !
       real(r_typ), parameter :: one=1._r_typ
       integer :: ierr=0
-      character(1024) :: compiler=''
-      character(1024) :: compiler_flags=''
+      integer :: compiler_len,compiler_flags_len
+      character(len=:), allocatable :: compiler
+      character(len=:), allocatable :: compiler_flags
       logical :: is_substring
 !
 !-----------------------------------------------------------------------
@@ -1295,10 +1296,27 @@ subroutine check_input
         write (*,*)
         write (*,*) 'Compiler Flags:'
         write (*,*) trim(compiler_flags)
+!
+! ****** Get length of deferred-length strings for broadcast.
+!
+        compiler_len=len(compiler)
+        compiler_flags_len=len(compiler_flags)
       end if
-      call MPI_Bcast(compiler,len(compiler),MPI_CHARACTER, &
+!
+! ****** Broadcast lengths, allocate on other ranks, then broadcast
+! ****** the deferred-length compiler strings.
+!
+      call MPI_Bcast(compiler_len,1,MPI_INTEGER, &
                      0,MPI_COMM_WORLD,ierr)
-      call MPI_Bcast(compiler_flags,len(compiler_flags),MPI_CHARACTER, &
+      call MPI_Bcast(compiler_flags_len,1,MPI_INTEGER, &
+                     0,MPI_COMM_WORLD,ierr)
+      if (.not. iamp0) then
+        allocate(character(len=compiler_len) :: compiler)
+        allocate(character(len=compiler_flags_len) :: compiler_flags)
+      end if
+      call MPI_Bcast(compiler,compiler_len,MPI_CHARACTER, &
+                     0,MPI_COMM_WORLD,ierr)
+      call MPI_Bcast(compiler_flags,compiler_flags_len,MPI_CHARACTER, &
                      0,MPI_COMM_WORLD,ierr)
 !
 !      if ((is_substring(compiler,'nvfortran') .and. &
@@ -7355,5 +7373,10 @@ end subroutine
 !         Please use the stdpar_ompdata or stdpar branches 
 !         for those use cases.
 !         (Eventually, the standard version will be stdpar).
+!
+! ### Version 4.7.2, 12/30/2026, modified by RC:
+!
+!       - Changed compiler name and flags to deferred-length
+!         allocatable character strings.
 !
 !#######################################################################
