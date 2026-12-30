@@ -9,8 +9,7 @@
 ! ****** POT3D: 3D potential magnetic field outside a sphere.
 !
 ! ****** This program can find the classical potential field, the
-! ****** fully open field, the source-surface field, and the
-! ****** source-surface plus current-sheet field.
+! ****** fully open field, and the source-surface field.
 !
 !        Authors:  Zoran Mikic
 !                  Ronald M. Caplan
@@ -1313,6 +1312,26 @@ subroutine check_input
                      0,MPI_COMM_WORLD,ierr)
       call MPI_Bcast(compiler_flags,compiler_flags_len,MPI_CHARACTER, &
                      0,MPI_COMM_WORLD,ierr)
+!
+      if ((is_substring(compiler,'nvfortran') .and. &
+           is_substring(compiler_flags,'stdpar=gpu') .and. &
+          .not.is_substring(compiler_flags,'cusparse')) .or. &
+          (is_substring(compiler,'Intel') .and. &
+           is_substring(compiler_flags,'spir64') .and. &
+          .not.is_substring(compiler_flags,'MKLSPARSE')) .or. &
+          (is_substring(compiler_flags,'offload-arch') .and. &
+          .not.is_substring(compiler_flags,'HIPSPARSE'))) then
+        if (ifprec.ne.1) then
+          if (iamp0) then
+            write (*,*)
+            write (*,*) '### NOTE from CHECK_INPUT:'
+            write (*,*) '### Preconditioner choice was'
+            write (*,*) '### not compatible with GPU run.'
+            write (*,*) '### Changing to diagonal scaling.'
+          end if
+          ifprec=1
+        end if
+      end if
 !
       if (iamp0) then
         write (*,*)
@@ -4632,134 +4651,43 @@ subroutine load_preconditioner_pot3d_solve
 !
       elseif (ifprec.eq.2) then
 !
-! ****** DIA-based ILU0 (no CSR conversion):
+! ****** Convert A matrix into CSR format:
+!
+        call diacsr (N,M,a,a_offsets,a_csr,a_csr_ja,a_csr_ia,a_csr_dptr)
+#if defined(CUSPARSE) || defined(HIPSPARSE) || defined(MKLSPARSE)
+        cN=N
+        cM=M
+        call load_external_lu_solver (C_LOC(a_csr(1)),          &
+                                  C_LOC(a_csr_ia(1)),       &
+                                  C_LOC(a_csr_ja(1)),cN,cM)
+#else
+!
+! ****** Overwrite CSR A with preconditioner L and U matrices:
+!
+! ****** Incomplete LU (ILU)
 !
         icode=0
-        call ilu0_dia (icode)
+        call ilu0 (N,M,a_csr,a_csr_ja,a_csr_ia,a_csr_dptr,icode)
 !
         if (icode.ne.0) then
           print*, '### ERROR IN ILU FORMATION'
         endif
 !
-! ****** Store inverse of diagonal of LU matrix (already in a(:,:,:,4)).
+! ****** Convert LU stored in A to LU matrix in optimized layout.
 !
-        ii=0
-        do k=2,npm1
-          do j=2,ntm1
-            do i=2,nrm1
-              ii=ii+1
-              a_i(ii)=real(one/a(i,j,k,4),r_typ_pc)
-            enddo
-          enddo
+        call lu2luopt (N,M,lu_csr,a_csr,a_csr_ia,a_csr_ja,lu_csr_ja, &
+                       a_csr_dptr,a_N1,a_N2)
+!
+! ****** Store inverse of diagonal of LU matrix.
+!
+        do i=1,N
+          a_csr_d(i)=one/a_csr(a_csr_dptr(i))
         enddo
 !
+#endif
       endif
 !
       call timer_off (t_pc_load)
-!
-end subroutine
-!#######################################################################
-subroutine ilu0_dia (icode)
-!
-!-----------------------------------------------------------
-!
-! ****** DIA-based ILU(0) factorization (in-place).
-!        do concurrent only where iterations are independent.
-!
-!-----------------------------------------------------------
-!
-      use number_types
-      use number_types_pc
-      use local_dims
-      use matrix_storage_pot3d_solve
-!
-!-----------------------------------------------------------------------
-!
-      implicit none
-!
-!-----------------------------------------------------------------------
-!
-      integer :: icode
-!
-!-----------------------------------------------------------------------
-!
-      integer :: i,j,k
-      real(r_typ) :: aik
-!
-!-----------------------------------------------------------------------
-!
-      icode=0
-!
-! ****** Process one radial wavefront at a time.
-!
-      do i=2,nrm1
-        do concurrent (k=2:npm1, j=2:ntm1)
-          if (abs(a(i,j,k,4)).lt.1.e-30) then
-            icode=i
-          else if (i.gt.2) then
-            aik = a(i,j,k,3)/a(i-1,j,k,4)
-            a(i,j,k,3) = aik
-            a(i,j,k,4) = a(i,j,k,4) - aik*a(i-1,j,k,5)
-            a(i,j,k,5) = a(i,j,k,5) - aik*a(i-1,j,k,6)
-            a(i,j,k,6) = a(i,j,k,6) - aik*a(i-1,j,k,7)
-          endif
-        enddo
-      enddo
-!
-end subroutine
-!#######################################################################
-subroutine lusol_dia (x)
-!
-!-----------------------------------------------------------
-!
-! ****** Forward and backward solves on DIA LU factors.
-!        do concurrent only over independent points
-!        (no loop-carried dependencies).
-!
-!-----------------------------------------------------------
-!
-      use number_types
-      use number_types_pc
-      use local_dims
-      use matrix_storage_pot3d_solve
-!
-!-----------------------------------------------------------------------
-!
-      implicit none
-!
-!-----------------------------------------------------------------------
-!
-      real(r_typ), dimension(N) :: x
-!
-!-----------------------------------------------------------------------
-!
-      integer :: i,j,k,ii
-!
-!-----------------------------------------------------------------------
-!
-! ****** Forward solve — process one i-wavefront at a time.
-!        All points with the same i are independent once i-1 is done.
-!
-      do i=2,nrm1
-        do concurrent (k=2:npm1, j=2:ntm1)
-          ii = (k-2)*(ntm1-1)*(nrm1-1) + (j-2)*(nrm1-1) + (i-1)
-          if (i.gt.2) x(ii) = x(ii) - a(i,j,k,3)*x(ii-1)
-          if (j.gt.2) x(ii) = x(ii) - a(i,j,k,2)*x(ii-(nrm1-1))
-          if (k.gt.2) x(ii) = x(ii) - a(i,j,k,1)*x(ii-(nrm1-1)*(ntm1-1))
-        enddo
-      enddo
-!
-! ****** Backward solve — process one i-wavefront at a time (reverse).
-!
-      do i=nrm1,2,-1
-        do concurrent (k=2:npm1, j=2:ntm1)
-          ii = (k-2)*(ntm1-1)*(nrm1-1) + (j-2)*(nrm1-1) + (i-1)
-          x(ii) = x(ii)/a(i,j,k,4)
-          if (i.lt.nrm1) x(ii) = x(ii) - a(i,j,k,5)*x(ii+1)
-          if (j.lt.ntm1) x(ii) = x(ii) - a(i,j,k,6)*x(ii+(nrm1-1))
-          if (k.lt.npm1) x(ii) = x(ii) - a(i,j,k,7)*x(ii+(nrm1-1)*(ntm1-1))
-        enddo
-      enddo
 !
 end subroutine
 !#######################################################################
@@ -5239,10 +5167,28 @@ subroutine prec_inv (x)
 !
       elseif (ifprec.eq.2) then
 !
-! ****** ILU0 Partial-Block-Jacobi (DIA + do concurrent, unified memory):
+! ****** ILU0 Partial-Block-Jacobi:
 !
-        call lusol_dia (x)
+#if defined(CUSPARSE) || defined(HIPSPARSE) || defined(MKLSPARSE)
+        call external_lu_solver(C_LOC(x(1)))
 !
+#else
+!
+! ****** Convert input array to single precision.
+!
+        do i=1,N
+          x_32(i) = real(x(i),r_typ_pc)
+        enddo
+!
+        call lusol (N,M,x_32,lu_csr,lu_csr_ja,a_N1,a_N2,a_csr_d)
+!
+! ****** Convert result back to double precision.
+!
+        do i=1,N
+          x(i) = real(x_32(i),r_typ)
+        enddo
+!
+#endif
       endif
 !
       call timer_off (t_pc)
