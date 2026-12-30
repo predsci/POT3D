@@ -9,8 +9,7 @@
 ! ****** POT3D: 3D potential magnetic field outside a sphere.
 !
 ! ****** This program can find the classical potential field, the
-! ****** fully open field, the source-surface field, and the
-! ****** source-surface plus current-sheet field.
+! ****** fully open field, and the source-surface field.
 !
 !        Authors:  Zoran Mikic
 !                  Ronald M. Caplan
