@@ -51,8 +51,8 @@ module ident
 !-----------------------------------------------------------------------
 !
       character(*), parameter :: idcode='POT3D'
-      character(*), parameter :: vers  ='4.7.2_stdpar_ompdata'
-      character(*), parameter :: update='12/30/2026'
+      character(*), parameter :: vers  ='4.7.3_stdpar_ompdata'
+      character(*), parameter :: update='12/31/2026'
 !
 end module
 !#######################################################################
@@ -1319,14 +1319,20 @@ subroutine check_input
       call MPI_Bcast(compiler_flags,compiler_flags_len,MPI_CHARACTER, &
                      0,MPI_COMM_WORLD,ierr)
 !
-      if ((is_substring(compiler,'nvfortran') .and. &
-           is_substring(compiler_flags,'stdpar=gpu') .and. &
-          .not.is_substring(compiler_flags,'cusparse')) .or. &
-          (is_substring(compiler,'Intel') .and. &
-           is_substring(compiler_flags,'spir64') .and. &
-          .not.is_substring(compiler_flags,'MKLSPARSE')) .or. &
-          (is_substring(compiler_flags,'offload-arch') .and. &
-          .not.is_substring(compiler_flags,'HIPSPARSE'))) then
+!      if ((is_substring(compiler,'nvfortran') .and. &
+!           is_substring(compiler_flags,'stdpar=gpu') .and. &
+!          .not.is_substring(compiler_flags,'cusparse')) .or. &
+!          (is_substring(compiler,'Intel') .and. &
+!           is_substring(compiler_flags,'spir64') .and. &
+!          .not.is_substring(compiler_flags,'MKLSPARSE')) .or. &
+!          (is_substring(compiler_flags,'offload-arch') .and. &
+ !         .not.is_substring(compiler_flags,'HIPSPARSE'))) then
+      if (( (is_substring(compiler,'nvfortran') .or.           &
+             is_substring(compiler,'flang')) .and.             &
+           is_substring(compiler_flags,'stdpar=gpu')) .or.     &
+          (is_substring(compiler,'Intel') .and.                &
+           is_substring(compiler_flags,'spir64')) .or.         &
+          (is_substring(compiler_flags,'offload-arch'))) then
         if (ifprec.ne.1) then
           if (iamp0) then
             write (*,*)
@@ -1334,6 +1340,9 @@ subroutine check_input
             write (*,*) '### Preconditioner choice was'
             write (*,*) '### not compatible with GPU run.'
             write (*,*) '### Changing to diagonal scaling.'
+            write (*,*) '### NOTE: ifprec2 on GPU disabled for main branch.'
+            write (*,*) '###       even with GPU-ILU libraries.'
+            write (*,*) '### Please use stdpar or stdpar_ompdata for now.'
           end if
           ifprec=1
         end if
@@ -7327,8 +7336,8 @@ end subroutine
 !
 ! ### Version 4.6.3, 03/23/2026, modified by MS:
 !
-!       - Replaced some stack arrays to allocatable since 
-!         flang does not have a full equivalent to 
+!       - Replaced some stack arrays to allocatable since
+!         flang does not have a full equivalent to
 !         "heap-arrays".
 !
 ! ### Version 4.6.4, 03/25/2026, modified by RC:
@@ -7348,5 +7357,9 @@ end subroutine
 !
 !       - Changed compiler name and flags to deferred-length
 !         allocatable character strings.
+!
+! ### Version 4.7.3, 12/31/2026, modified by RC:
+!
+!       - Modified gpu compiler checker to work with NVIDIA NG flang.
 !
 !#######################################################################
