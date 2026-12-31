@@ -51,8 +51,8 @@ module ident
 !-----------------------------------------------------------------------
 !
       character(*), parameter :: idcode='POT3D'
-      character(*), parameter :: vers  ='4.7.2'
-      character(*), parameter :: update='12/30/2026'
+      character(*), parameter :: vers  ='4.7.3'
+      character(*), parameter :: update='12/31/2026'
 !
 end module
 !#######################################################################
@@ -1327,10 +1327,11 @@ subroutine check_input
 !          .not.is_substring(compiler_flags,'MKLSPARSE')) .or. &
 !          (is_substring(compiler_flags,'offload-arch') .and. &
  !         .not.is_substring(compiler_flags,'HIPSPARSE'))) then
-      if ((is_substring(compiler,'nvfortran') .and. &
-           is_substring(compiler_flags,'stdpar=gpu')) .or. &
-          (is_substring(compiler,'Intel') .and. &
-           is_substring(compiler_flags,'spir64')) .or. &
+      if (( (is_substring(compiler,'nvfortran') .or.           &
+             is_substring(compiler,'flang')) .and.             &
+           is_substring(compiler_flags,'stdpar=gpu')) .or.     &
+          (is_substring(compiler,'Intel') .and.                &
+           is_substring(compiler_flags,'spir64')) .or.         &
           (is_substring(compiler_flags,'offload-arch'))) then
         if (ifprec.ne.1) then
           if (iamp0) then
@@ -7368,9 +7369,9 @@ end subroutine
 !       - Disabled ifprec2 on GPUs for now.
 !         It requires "local" on DC that is not recognized
 !         by older versions of gcc.
-!         Also, this version cannot be used in hybrid mode 
+!         Also, this version cannot be used in hybrid mode
 !         (i.e. using DC for multi-threading).
-!         Please use the stdpar_ompdata or stdpar branches 
+!         Please use the stdpar_ompdata or stdpar branches
 !         for those use cases.
 !         (Eventually, the standard version will be stdpar).
 !
@@ -7378,5 +7379,9 @@ end subroutine
 !
 !       - Changed compiler name and flags to deferred-length
 !         allocatable character strings.
+!
+! ### Version 4.7.3, 12/31/2026, modified by RC:
+!
+!       - Modified gpu compiler checker to work with NVIDIA NG flang.
 !
 !#######################################################################
